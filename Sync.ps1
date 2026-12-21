@@ -1,4 +1,4 @@
-﻿param([switch]$Setup,[switch]$Watch,[switch]$Menu)
+﻿param([switch]$Setup,[switch]$Watch,[switch]$Menu,$Panel)
 $ErrorActionPreference='Stop'
 $base=Join-Path $env:LOCALAPPDATA 'CodexPersonalSkills'
 $url='https://github.com/mmheart21-del/codex-personal-skills.git'
@@ -15,11 +15,13 @@ if($Watch){
  }finally{$mutex.ReleaseMutex()}
 }
 New-Item -ItemType Directory -Force -Path $base | Out-Null
-if(!$Setup -and !$Menu){$env:GIT_TERMINAL_PROMPT='0';$env:GCM_INTERACTIVE='never'}
+if(!$Setup -and !$Menu -and !$Panel){$env:GIT_TERMINAL_PROMPT='0';$env:GCM_INTERACTIVE='never'}
 function Invoke-SkillGit {
- $result=& git -c core.autocrlf=false -c core.quotepath=false @args
+ $ErrorActionPreference="Continue"
+ $result=& git -c core.autocrlf=false -c core.quotepath=false @args 2>&1
+ $ErrorActionPreference="Stop"
  if($LASTEXITCODE){throw "Git failed: $($args[0])"}
- $result
+ $result | Where-Object {$_ -is [string]}
 }
 function Get-Digest($file){
  if(Test-Path -LiteralPath $file -PathType Leaf){(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash}
@@ -38,6 +40,7 @@ function Copy-SkillFile($from,$to){
 try {
  $handle=[IO.File]::Open("$base\sync.lock",'OpenOrCreate','ReadWrite','None')
  $upload=$false
+ if($Panel){$upload=$Panel.Upload;$Setup=!$upload}
  if($Menu){
   Write-Host "技能同步  mmheart21-del/codex-personal-skills  main"
   Write-Host "1  用 GitHub 覆盖本地，补齐缺失文件并启用每小时下载"
@@ -49,7 +52,7 @@ try {
   $Setup=!$upload
  }
  if(!(Test-Path "$repo\.git")){
-  if(!$Setup -and !$Menu){throw 'Run Restore.cmd first'}
+  if(!$Setup -and !$Menu -and !$Panel){throw 'Run Restore.cmd first'}
   Invoke-SkillGit clone --branch main $url $repo
  }
  Set-Location $repo
@@ -112,6 +115,16 @@ try {
    }
    Write-Host "新增技能 $newSkills 个，新增文件 $added 个，修改文件 $($changes.Count-$added) 个。"
   }
+  if($Panel){
+   $Panel.Rows=@(foreach($item in $changes){
+    [pscustomobject]@{Kind=if(!$item.digest -or !$item.before){"新增"}else{"修改"};File=$item.path.Substring(8)}
+   })
+   $Panel.Missing=$missing
+   $Panel.Total=$count
+   $Panel.Phase="Ready"
+   while(!$Panel.Signal.WaitOne(500)){if($Panel.Cancel){return}}
+   if(!$Panel.Apply){return}
+  }
   if($Menu){
    if($upload){Write-Host "本地缺失 $missing 个文件，保留 GitHub 上的版本。"}
    foreach($item in $changes){
@@ -158,6 +171,11 @@ try {
  }
  if($Setup){
   if($PSCommandPath -ne "$base\Sync.ps1"){Copy-SkillFile $PSCommandPath "$base\Sync.ps1"}
+  if($Panel){
+   foreach($part in "Restore.cmd","Window.ps1"){
+    if($PSScriptRoot -ne $base){Copy-SkillFile "$PSScriptRoot\$part" "$base\$part"}
+   }
+  }
   $action=New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+$base+'\Sync.ps1"')
   $user=[Security.Principal.WindowsIdentity]::GetCurrent().Name
   $triggers=@((New-ScheduledTaskTrigger -AtLogOn -User $user),(New-ScheduledTaskTrigger -Once -At (Get-Date).AddHours(1) -RepetitionInterval (New-TimeSpan -Hours 1)))
