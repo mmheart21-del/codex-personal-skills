@@ -1,4 +1,4 @@
-param([switch]$Setup,[switch]$Watch)
+﻿param([switch]$Setup,[switch]$Watch,[switch]$Menu)
 $ErrorActionPreference='Stop'
 $base=Join-Path $env:LOCALAPPDATA 'CodexPersonalSkills'
 $url='https://github.com/mmheart21-del/codex-personal-skills.git'
@@ -15,7 +15,7 @@ if($Watch){
  }finally{$mutex.ReleaseMutex()}
 }
 New-Item -ItemType Directory -Force -Path $base | Out-Null
-if(!$Setup){$env:GIT_TERMINAL_PROMPT='0';$env:GCM_INTERACTIVE='never'}
+if(!$Setup -and !$Menu){$env:GIT_TERMINAL_PROMPT='0';$env:GCM_INTERACTIVE='never'}
 function Invoke-SkillGit {
  $result=& git -c core.autocrlf=false -c core.quotepath=false @args
  if($LASTEXITCODE){throw "Git failed: $($args[0])"}
@@ -30,8 +30,19 @@ function Copy-SkillFile($from,$to){
 }
 try {
  $handle=[IO.File]::Open("$base\sync.lock",'OpenOrCreate','ReadWrite','None')
+ $upload=$false
+ if($Menu){
+  Write-Host "技能同步  mmheart21-del/codex-personal-skills  main"
+  Write-Host "1  用 GitHub 覆盖本地，补齐缺失文件并启用每小时下载"
+  Write-Host "2  用本地覆盖 GitHub，仅上传双方已有且内容不同的文件"
+  Write-Host "0  退出"
+  $choice=Read-Host '请选择 1 或 2，直接回车退出'
+  if($choice -notin '1','2'){return}
+  $upload=$choice -eq '2'
+  $Setup=!$upload
+ }
  if(!(Test-Path "$repo\.git")){
-  if(!$Setup){throw 'Run Restore.cmd first'}
+  if(!$Setup -and !$Menu){throw 'Run Restore.cmd first'}
   Invoke-SkillGit clone --branch main $url $repo
  }
  Set-Location $repo
@@ -46,6 +57,9 @@ try {
   [IO.Compression.ZipFile]::ExtractToDirectory($zip,$stage)
   $count=0
   $restored=0
+  $uploaded=0
+  $changes=@()
+  $missing=0
   foreach($entry in (Get-ChildItem -LiteralPath "$stage\payload" -Recurse -Force -File)){
    $relative=$entry.FullName.Substring($stage.Length+9)
    if($relative -notmatch '^\.(codex|agents)\\skills\\[^.\\][^\\]*\\' -or $relative -match '(^|\\)\.\.?\\|:'){throw "Invalid path $relative"}
@@ -56,15 +70,50 @@ try {
     $check=Split-Path -Parent $check
    }
    $digest=Get-Digest $entry.FullName
-   if((Get-Digest $local) -ne $digest){
-    Copy-SkillFile $entry.FullName $local
-    if((Get-Digest $local) -ne $digest){throw "Verification failed: $relative"}
-    $restored++
+   $before=Get-Digest $local
+   if($before -ne $digest){
+    if($upload -and !$before){$missing++;continue}
+    $changes+=[pscustomobject]@{local=$local;remote=$entry.FullName;path=('payload/'+$relative.Replace('\','/'));before=$before;digest=$digest}
    }
    $count++
   }
   if(!$count){throw 'Empty payload'}
-  $report="$(Get-Date -Format s) source=origin/main revision=$revision files=$count restored=$restored uploaded=0"
+  if($Menu){
+   if($upload){Write-Host "本地缺失 $missing 个文件，保留 GitHub 上的版本。"}
+   foreach($item in $changes){Write-Host $item.path}
+   $target=if($upload){'GitHub main，其他电脑下次同步会下载这些改动'}else{'本地技能目录'}
+   Write-Host "将写入 $($changes.Count) 个文件到 $target"
+   if($changes.Count -and (Read-Host '输入 YES 确认，其他输入取消') -cne 'YES'){Write-Host '已取消';return}
+  }
+  if($upload -and $changes.Count){
+   $previousIndex=$env:GIT_INDEX_FILE
+   try{
+    $env:GIT_INDEX_FILE="$stage\upload.index"
+    Invoke-SkillGit read-tree $revision
+    foreach($item in $changes){
+     Copy-SkillFile $item.local $item.remote
+     if((Get-Digest $item.remote) -ne $item.before){throw '文件已变化，请重新预览'}
+     if([IO.File]::ReadAllText($item.remote) -match 'github_pat_|gh[pousr]_[A-Za-z0-9]{30}|sk-[a-zA-Z0-9_-]{25}|BEGIN [A-Z ]*PRIVATE KEY'){throw "疑似密钥，停止上传 $($item.path)"}
+     $blob=Invoke-SkillGit hash-object -w --no-filters -- $item.remote
+     $mode=((Invoke-SkillGit ls-tree $revision -- $item.path) -split ' ')[0]
+     if($mode -notin '100644','100755'){throw 'Unexpected file type'}
+     Invoke-SkillGit update-index --cacheinfo "$mode,$blob,$($item.path)"
+    }
+    $tree=Invoke-SkillGit write-tree
+    $commit=Invoke-SkillGit -c user.name=SkillSync -c user.email=254357422+mmheart21-del@users.noreply.github.com commit-tree $tree -p $revision -m 'Publish selected local skill changes'
+    Invoke-SkillGit push origin "${commit}:refs/heads/main"
+    $revision=$commit
+    $uploaded=$changes.Count
+   }finally{$env:GIT_INDEX_FILE=$previousIndex}
+  }elseif(!$upload){
+   foreach($item in $changes){
+    if((Get-Digest $item.local) -ne $item.before){throw '文件已变化，请重新预览'}
+    Copy-SkillFile $item.remote $item.local
+    if((Get-Digest $item.local) -ne $item.digest){throw "Verification failed: $($item.path)"}
+    $restored++
+   }
+  }
+  $report="$(Get-Date -Format s) revision=$revision files=$count restored=$restored uploaded=$uploaded"
   $report | Set-Content "$base\status.txt" -Encoding UTF8
   Write-Output $report
  }finally{
@@ -72,7 +121,7 @@ try {
   if((Test-Path -LiteralPath $stage) -and ((Resolve-Path -LiteralPath $stage).Path -eq $stage) -and (Split-Path -Parent $stage) -eq $base -and (Split-Path -Leaf $stage) -match '^[0-9a-f-]{36}$'){Remove-Item -LiteralPath $stage -Force -Recurse}
  }
  if($Setup){
-  Copy-SkillFile $PSCommandPath "$base\Sync.ps1"
+  if($PSCommandPath -ne "$base\Sync.ps1"){Copy-SkillFile $PSCommandPath "$base\Sync.ps1"}
   $action=New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+$base+'\Sync.ps1"')
   $user=[Security.Principal.WindowsIdentity]::GetCurrent().Name
   $triggers=@((New-ScheduledTaskTrigger -AtLogOn -User $user),(New-ScheduledTaskTrigger -Once -At (Get-Date).AddHours(1) -RepetitionInterval (New-TimeSpan -Hours 1)))
