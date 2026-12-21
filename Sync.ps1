@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 $base=Join-Path $env:LOCALAPPDATA 'CodexPersonalSkills'
 $url='https://github.com/mmheart21-del/codex-personal-skills.git'
 $repo=Join-Path $base 'repo'
-$state=Join-Path $base 'state.json'
+
 if($Watch){
  $mutex=New-Object Threading.Mutex($false,'Local\CodexPersonalSkillsSync')
  if(!$mutex.WaitOne(0)){exit}
@@ -36,46 +36,41 @@ try {
  }
  Set-Location $repo
  if((Invoke-SkillGit remote get-url origin) -ne $url){throw 'Unexpected remote'}
- if(Invoke-SkillGit status --porcelain){throw 'Inspect unsaved changes in sync repo'}
- Invoke-SkillGit pull --ff-only origin main
- $old=@{}
- if(Test-Path $state){(Get-Content $state -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties | ForEach-Object {$old[$_.Name]=$_.Value}}
- $next=@{}
- $writes=@()
- $conflicts=@()
- $uploads=@()
- foreach($path in (Invoke-SkillGit ls-files -- payload/)){
-  if($path -notmatch '^payload/(\.codex|\.agents)/skills/[^.][^:]*$' -or $path -match '(^|/)\.\.?/|\\'){throw "Invalid path $path"}
-  $local=Join-Path $env:USERPROFILE $path.Substring(8)
-  $remote=Join-Path $repo $path
-  $a=Get-Digest $local
-  $b=Get-Digest $remote
-  if(!$b){throw "Missing $path"}
-  if($a -eq $b){$next[$path]=$b;continue}
-  if(!$a -or $a -eq $old[$path]){$writes+=,@($remote,$local,$a,$b);$next[$path]=$b;continue}
-  if($b -eq $old[$path] -and !([IO.File]::ReadAllText($local) -match 'github_pat_|gh[pousr]_[A-Za-z0-9]{30}|sk-[a-zA-Z0-9_-]{25}|BEGIN [A-Z ]*PRIVATE KEY|(?i)(password|api_key|token)\s*[:=]\s*["''][^"'']{8,}')){
-   $uploads+=,@($local,$remote,$a);$next[$path]=$a
-  }else{$conflicts+=$path;$next[$path]=$old[$path]}
+ Invoke-SkillGit fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+ $revision=Invoke-SkillGit rev-parse --verify origin/main
+ $stage=Join-Path $base ([guid]::NewGuid().ToString())
+ $zip="$stage.zip"
+ try {
+  Invoke-SkillGit archive --format=zip "--output=$zip" $revision -- payload/
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  [IO.Compression.ZipFile]::ExtractToDirectory($zip,$stage)
+  $count=0
+  $restored=0
+  foreach($entry in (Get-ChildItem -LiteralPath "$stage\payload" -Recurse -Force -File)){
+   $relative=$entry.FullName.Substring($stage.Length+9)
+   if($relative -notmatch '^\.(codex|agents)\\skills\\[^.\\][^\\]*\\' -or $relative -match '(^|\\)\.\.?\\|:'){throw "Invalid path $relative"}
+   $local=Join-Path $env:USERPROFILE $relative
+   $check=$local
+   while($check -ne $env:USERPROFILE){
+    if((Test-Path -LiteralPath $check) -and ((Get-Item -LiteralPath $check -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw "Linked path $check"}
+    $check=Split-Path -Parent $check
+   }
+   $digest=Get-Digest $entry.FullName
+   if((Get-Digest $local) -ne $digest){
+    Copy-SkillFile $entry.FullName $local
+    if((Get-Digest $local) -ne $digest){throw "Verification failed: $relative"}
+    $restored++
+   }
+   $count++
+  }
+  if(!$count){throw 'Empty payload'}
+  $report="$(Get-Date -Format s) source=origin/main revision=$revision files=$count restored=$restored uploaded=0"
+  $report | Set-Content "$base\status.txt" -Encoding UTF8
+  Write-Output $report
+ }finally{
+  if(Test-Path -LiteralPath $zip){Remove-Item -LiteralPath $zip}
+  if((Test-Path -LiteralPath $stage) -and ((Resolve-Path -LiteralPath $stage).Path -eq $stage) -and (Split-Path -Parent $stage) -eq $base -and (Split-Path -Leaf $stage) -match '^[0-9a-f-]{36}$'){Remove-Item -LiteralPath $stage -Force -Recurse}
  }
- foreach($u in $uploads){
-  if((Get-Digest $u[0]) -ne $u[2]){throw 'Local file changed during sync'}
-  Copy-SkillFile $u[0] $u[1]
- }
- if($uploads.Count){
-  Invoke-SkillGit add -u -- payload/
-  if(Invoke-SkillGit diff --cached --name-only){Invoke-SkillGit -c user.name=SkillSync -c user.email=254357422+mmheart21-del@users.noreply.github.com commit -m 'Sync edited personal skills'}
- }
- if((Invoke-SkillGit rev-parse HEAD) -ne (Invoke-SkillGit rev-parse origin/main)){Invoke-SkillGit push origin main}
- foreach($w in $writes){
-  if((Get-Digest $w[1]) -ne $w[2]){throw 'Local file changed during sync'}
-  Copy-SkillFile $w[0] $w[1]
-  if((Get-Digest $w[1]) -ne $w[3]){throw 'Restore verification failed'}
- }
- $next | ConvertTo-Json | Set-Content "$state.tmp" -Encoding UTF8
- Move-Item -Force "$state.tmp" $state
- $report="$(Get-Date -Format s) files=$($next.Count) restored=$($writes.Count) uploaded=$($uploads.Count) conflicts=$($conflicts.Count)"
- @($report)+$conflicts | Set-Content "$base\status.txt" -Encoding UTF8
- Write-Output $report
  if($Setup){
   Copy-SkillFile $PSCommandPath "$base\Sync.ps1"
   $action=New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+$base+'\Sync.ps1"')
@@ -96,8 +91,9 @@ try {
    Start-Process -WindowStyle Hidden -FilePath $shortcut.TargetPath -ArgumentList $shortcut.Arguments
   }
  }
- if($conflicts.Count){Write-Warning "Review $base\status.txt before resolving differing files";exit 2}
+
 }catch{
  "$(Get-Date -Format s) $($_.Exception.Message)" | Add-Content "$base\status.txt" -Encoding UTF8
  throw
 }finally{if($handle){$handle.Dispose()}}
+
