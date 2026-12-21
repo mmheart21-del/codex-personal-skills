@@ -1,9 +1,19 @@
-param([switch]$Setup)
+param([switch]$Setup,[switch]$Watch)
 $ErrorActionPreference='Stop'
 $base=Join-Path $env:LOCALAPPDATA 'CodexPersonalSkills'
 $url='https://github.com/mmheart21-del/codex-personal-skills.git'
 $repo=Join-Path $base 'repo'
 $state=Join-Path $base 'state.json'
+if($Watch){
+ $mutex=New-Object Threading.Mutex($false,'Local\CodexPersonalSkillsSync')
+ if(!$mutex.WaitOne(0)){exit}
+ try{
+  while($true){
+   & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$base\Sync.ps1"
+   Start-Sleep -Seconds 3600
+  }
+ }finally{$mutex.ReleaseMutex()}
+}
 New-Item -ItemType Directory -Force -Path $base | Out-Null
 if(!$Setup){$env:GIT_TERMINAL_PROMPT='0';$env:GCM_INTERACTIVE='never'}
 function Invoke-SkillGit {
@@ -72,7 +82,19 @@ try {
   $user=[Security.Principal.WindowsIdentity]::GetCurrent().Name
   $triggers=@((New-ScheduledTaskTrigger -AtLogOn -User $user),(New-ScheduledTaskTrigger -Once -At (Get-Date).AddHours(1) -RepetitionInterval (New-TimeSpan -Hours 1)))
   $settings=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
-  Register-ScheduledTask -TaskName 'CodexPersonalSkillsSync' -Action $action -Trigger $triggers -Settings $settings -User $user -RunLevel Limited -Force | Out-Null
+  try {
+   Register-ScheduledTask -TaskName 'CodexPersonalSkillsSync' -Action $action -Trigger $triggers -Settings $settings -User $user -RunLevel Limited -Force | Out-Null
+  }catch{
+   $startup=[Environment]::GetFolderPath('Startup')
+   $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut("$startup\CodexPersonalSkillsSync.lnk")
+   $shortcut.TargetPath="$PSHOME\powershell.exe"
+   $shortcut.Arguments=$action.Arguments+' -Watch'
+   $shortcut.WindowStyle=7
+   $shortcut.Save()
+   Write-Output "Startup sync enabled: $startup"
+   $handle.Dispose()
+   Start-Process -WindowStyle Hidden -FilePath $shortcut.TargetPath -ArgumentList $shortcut.Arguments
+  }
  }
  if($conflicts.Count){Write-Warning "Review $base\status.txt before resolving differing files";exit 2}
 }catch{
