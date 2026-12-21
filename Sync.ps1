@@ -24,6 +24,13 @@ function Invoke-SkillGit {
 function Get-Digest($file){
  if(Test-Path -LiteralPath $file -PathType Leaf){(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash}
 }
+function Get-SkillFiles($folder){
+ foreach($child in Get-ChildItem -LiteralPath $folder -Force){
+  if($child.Name -match '^\.|^(node_modules|__pycache__|venv|dist-cache|Thumbs\.db|desktop\.ini)$|\.(pyc|pyo|log|tmp|bak|pem|pfx|key|p12|kdbx)$|^(credentials?|secrets?|tokens?|id_rsa|id_ed25519)(\.|$)'){continue}
+  if($child.Attributes -band [IO.FileAttributes]::ReparsePoint){Write-Warning "跳过链接 $($child.FullName)";continue}
+  if($child.PSIsContainer){Get-SkillFiles $child.FullName}else{$child}
+ }
+}
 function Copy-SkillFile($from,$to){
  [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to)) | Out-Null
  [IO.File]::Copy($from,$to,$true)
@@ -34,7 +41,7 @@ try {
  if($Menu){
   Write-Host "技能同步  mmheart21-del/codex-personal-skills  main"
   Write-Host "1  用 GitHub 覆盖本地，补齐缺失文件并启用每小时下载"
-  Write-Host "2  用本地覆盖 GitHub，仅上传双方已有且内容不同的文件"
+  Write-Host "2  上传本地新增技能、配套文件和修改到 GitHub"
   Write-Host "0  退出"
   $choice=Read-Host '请选择 1 或 2，直接回车退出'
   if($choice -notin '1','2'){return}
@@ -66,21 +73,50 @@ try {
    $local=Join-Path $env:USERPROFILE $relative
    $check=$local
    while($check -ne $env:USERPROFILE){
-    if((Test-Path -LiteralPath $check) -and ((Get-Item -LiteralPath $check -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw "Linked path $check"}
+   if((Test-Path -LiteralPath $check) -and ((Get-Item -LiteralPath $check -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw "Linked path $check"}
     $check=Split-Path -Parent $check
    }
    $digest=Get-Digest $entry.FullName
    $before=Get-Digest $local
+   $count++
    if($before -ne $digest){
     if($upload -and !$before){$missing++;continue}
     $changes+=[pscustomobject]@{local=$local;remote=$entry.FullName;path=('payload/'+$relative.Replace('\','/'));before=$before;digest=$digest}
    }
-   $count++
   }
   if(!$count){throw 'Empty payload'}
+  if($upload){
+   $added=0
+   $newSkills=0
+   foreach($scope in '.codex','.agents'){
+    $root=Join-Path $env:USERPROFILE "$scope\skills"
+    if(!(Test-Path -LiteralPath $root)){continue}
+    foreach($dir in (Split-Path $root -Parent),$root){
+     if((Get-Item -LiteralPath $dir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw "Linked path $dir"}
+    }
+    foreach($folder in Get-ChildItem -LiteralPath $root -Directory -Force){
+     if($folder.Name.StartsWith('.')){continue}
+     if($folder.Attributes -band [IO.FileAttributes]::ReparsePoint){Write-Warning "跳过链接 $($folder.FullName)";continue}
+     $files=@(Get-SkillFiles $folder.FullName)
+     if($files.Name -notcontains 'SKILL.md'){continue}
+     foreach($file in $files){
+      $path='payload/'+$file.FullName.Substring($env:USERPROFILE.Length+1).Replace('\','/')
+      $dest=Join-Path $stage $path
+      if(Test-Path -LiteralPath $dest){continue}
+      if($file.Length -ge 100MB){throw "文件过大，请排除后重试 $path"}
+      if($file.Name -eq 'SKILL.md'){$newSkills++}
+      $added++
+      $changes+=[pscustomobject]@{local=$file.FullName;remote=$dest;path=$path;before=(Get-Digest $file.FullName);digest=$null}
+     }
+    }
+   }
+   Write-Host "新增技能 $newSkills 个，新增文件 $added 个，修改文件 $($changes.Count-$added) 个。"
+  }
   if($Menu){
    if($upload){Write-Host "本地缺失 $missing 个文件，保留 GitHub 上的版本。"}
-   foreach($item in $changes){Write-Host $item.path}
+   foreach($item in $changes){
+    if(!$item.digest -or !$item.before){Write-Host "[新增] $($item.path)"}else{Write-Host "[修改] $($item.path)"}
+   }
    $target=if($upload){'GitHub main，其他电脑下次同步会下载这些改动'}else{'本地技能目录'}
    Write-Host "将写入 $($changes.Count) 个文件到 $target"
    if($changes.Count -and (Read-Host '输入 YES 确认，其他输入取消') -cne 'YES'){Write-Host '已取消';return}
@@ -95,9 +131,9 @@ try {
      if((Get-Digest $item.remote) -ne $item.before){throw '文件已变化，请重新预览'}
      if([IO.File]::ReadAllText($item.remote) -match 'github_pat_|gh[pousr]_[A-Za-z0-9]{30}|sk-[a-zA-Z0-9_-]{25}|BEGIN [A-Z ]*PRIVATE KEY'){throw "疑似密钥，停止上传 $($item.path)"}
      $blob=Invoke-SkillGit hash-object -w --no-filters -- $item.remote
-     $mode=((Invoke-SkillGit ls-tree $revision -- $item.path) -split ' ')[0]
+     $mode=if(!$item.digest){'100644'}else{((Invoke-SkillGit ls-tree $revision -- $item.path) -split ' ')[0]}
      if($mode -notin '100644','100755'){throw 'Unexpected file type'}
-     Invoke-SkillGit update-index --cacheinfo "$mode,$blob,$($item.path)"
+     Invoke-SkillGit update-index --add --cacheinfo "$mode,$blob,$($item.path)"
     }
     $tree=Invoke-SkillGit write-tree
     $commit=Invoke-SkillGit -c user.name=SkillSync -c user.email=254357422+mmheart21-del@users.noreply.github.com commit-tree $tree -p $revision -m 'Publish selected local skill changes'
