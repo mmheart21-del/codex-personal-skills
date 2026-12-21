@@ -1,0 +1,4 @@
+interface:
+  display_name: "Swift 4D"
+  short_description: "在 Blender 中使用 Swift 4D 建模、制作动态图形和导出合成"
+  default_prompt: "请用 $swift-4d 检查当前 Blender 场景，并将选中的对象创建为可编辑的环形克隆。"

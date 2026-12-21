@@ -1,0 +1,141 @@
+# Swift 4D 2.6.11 命令速查
+
+按标识搜索。调用前加 bpy.ops.，括号中为参数名和 RNA 类型或枚举。空括号表示无专属参数。具体可用值取决于上下文，请用探针核对。排除授权管理。形状替换复用 `s4d.workbench`，见 [CUT_SHAPE 参数和使用条件](scene.md#替换切割体形状)。批量倒角窗口使用 INVOKE_DEFAULT，脚本参数见 [场景操作](scene.md#克隆与其他模块叠加)。
+
+- `curve.s4d_create_path()` Create Path
+- `curve.s4d_create_profile_curve(profile_type: CIRCLE|TRIANGLE|RECTANGLE|STAR, profile_radius: FLOAT)` Create Profile Curve
+- `curve.s4d_force_update_path()` Force Update
+- `curve.s4d_style_sweep()` Apply Sweep
+- `curve.s4d_style_sweep_clear()` Clear Sweep
+- `curve.s4d_sweep_apply_mesh()` Apply Sweep as Mesh
+- `curve.s4d_sweep_auto_detect()` Auto Detect
+- `curve.s4d_sweep_sync_curves()` Sync Curves
+- `mesh.s4d_bevel_add_to_set()` Add
+- `mesh.s4d_bevel_apply_all()` Apply All Bevels
+- `mesh.s4d_bevel_check_health()` Check Bevel Junction Health
+- `mesh.s4d_bevel_clear_all()` Clear All Bevels
+- `mesh.s4d_bevel_delete_group(list_index: INT)` Delete
+- `mesh.s4d_bevel_detect_group()` Detect Group
+- `mesh.s4d_bevel_adjust(source: BOOLEAN, target_uid: STRING, changes: COLLECTION(S4D_PG_bevel_adjust))` Batch Adjust Bevel
+- `mesh.s4d_bevel_new_group()` New Bevel
+- `mesh.s4d_bevel_remove_from_set()` Remove
+- `mesh.s4d_bevel_select_elements(list_index: INT)` Select Group Elements
+- `mesh.s4d_bevel_select_group(list_index: INT)` Select Group
+- `mesh.s4d_bevel_toggle_expand(list_index: INT)` Toggle Expand
+- `mesh.s4d_deformer_add(deform_type: BEND|TWIST|TAPER|BULGE)` Add Deformer
+- `mesh.s4d_deformer_apply_all()` Apply All Deformers
+- `mesh.s4d_deformer_clear_all()` Clear All Deformers
+- `mesh.s4d_deformer_delete(list_index: INT)` Delete Deformer
+- `mesh.s4d_deformer_match_parent(list_index: INT)` Match to Parent
+- `mesh.s4d_deformer_move_down()` Move Deformer Down
+- `mesh.s4d_deformer_move_up()` Move Deformer Up
+- `mesh.s4d_deformer_select(list_index: INT)` Select Deformer
+- `mesh.s4d_deformer_toggle_expand(list_index: INT)` Expand/Collapse
+- `mesh.s4d_extrude_apply_group(list_index: INT)` Apply
+- `mesh.s4d_extrude_clear_all()` Clear All Extrudes
+- `mesh.s4d_extrude_delete_group(list_index: INT)` Delete
+- `mesh.s4d_extrude_new_group(op_type: EXTRUDE|INSET)` New Operation
+- `mesh.s4d_extrude_select_faces(list_index: INT)` Select Group Faces
+- `mesh.s4d_extrude_select_group(list_index: INT)` Select Group
+- `mesh.s4d_extrude_toggle_expand(list_index: INT)` Toggle Expand
+- `mesh.s4d_loop_interval_select()` Interval Select
+- `mesh.s4d_loop_memory(action: SAVE|RESTORE|CLEAR)` Selection Memory
+- `mesh.s4d_loop_path_select()` Shortest Path Select
+- `mesh.s4d_loop_select_preview(loop_style: LOOP|RING|FILL, hud_pos_x: FLOAT, hud_pos_y: FLOAT)` Loop Select (Preview)
+- `mesh.s4d_motion_curve_reset()` Reset Strength Curve
+- `mesh.s4d_motion_effector_add(effector_type: PLAIN|RANDOM|STEP)` Add Effector
+- `mesh.s4d_motion_effector_move(direction: UP|DOWN)` Move Effector
+- `mesh.s4d_motion_effector_remove()` Remove Effector
+- `mesh.s4d_motion_extrude_add_faces()` Add Faces
+- `mesh.s4d_motion_extrude_apply()` Apply Motion Extrude
+- `mesh.s4d_motion_extrude_apply_preset(preset_name: STRING)` Apply Preset
+- `mesh.s4d_motion_extrude_clear()` Clear Motion Extrude
+- `mesh.s4d_motion_extrude_copy_to(include_source_face_indices: BOOLEAN)` Copy Params To Others
+- `mesh.s4d_motion_extrude_create()` Create Motion Extrude
+- `mesh.s4d_motion_extrude_delete_preset(preset_name: STRING)` Delete Preset
+- `mesh.s4d_motion_extrude_f9()` Motion Extrude Last Op
+- `mesh.s4d_motion_extrude_remove_faces()` Remove Faces
+- `mesh.s4d_motion_extrude_save_preset(preset_name: STRING)` Save As Preset
+- `mesh.s4d_motion_extrude_select_faces()` Select Motion Extrude Faces
+- `mesh.s4d_motion_extrude_update()` Update Motion Extrude
+- `mesh.s4d_spline_wrap_apply()` Apply Wrap
+- `mesh.s4d_spline_wrap_clear()` Clear Wrap
+- `mesh.s4d_spline_wrap_finalize()` Apply Spline Wrap
+- `mesh.s4d_spline_wrap_rebind(base_is_ready: BOOLEAN)` Rebind Base Mesh
+- `mesh.s4d_spline_wrap_sync_curves()` Sync Curves to Mesh
+- `mesh.s4d_spline_wrap_update()` Refresh Wrap
+- `object.s4d_clone_animation(clear: BOOLEAN)` Bake Source Animation
+- `object.s4d_clone_capture_mask()` Capture Target Selection
+- `object.s4d_clone_color_material(restore: BOOLEAN)` Apply Clone Color Material
+- `object.s4d_clone_create()` Swift 4D: Create Cloner
+- `object.s4d_clone_delay(clear: BOOLEAN)` Bake Effector Delay
+- `object.s4d_clone_delete(object_name: STRING)` Delete Cloner
+- `object.s4d_clone_duplicate()` Duplicate Cloner
+- `object.s4d_clone_effector(action: NEW|LINK|REMOVE|UP|DOWN|SELECT|UNLINK, kind: PLAIN|RANDOM|STEP|NOISE|TIME|SOUND|COLOR|TARGET|SHADER|FORMULA|PUSH_APART|LIVE_DELAY, ui_kind: PLAIN|RANDOM|STEP|NOISE|TIME|SOUND|COLOR|TARGET|FORMULA|PUSH_APART|LIVE_DELAY, target_name: STRING)` Edit Cloner Effectors
+- `object.s4d_clone_field_view(action: SOLO|FOCUS|CURVE, object_name: STRING)` Field Display
+- `object.s4d_clone_fields(action: NEW|REVERSE|LINK|REMOVE|UNLINK|UP|DOWN|SELECT, owner_name: STRING, kind: LINEAR|SPHERE|BOX|CYLINDER|CONE|CAPSULE|TORUS|RADIAL|RANDOM|PROXIMITY)` Edit Field Layers
+- `object.s4d_clone_layout(kind: LINEAR|RADIAL|GRID)` Layout Preset
+- `object.s4d_clone_output(split: BOOLEAN, linked: BOOLEAN)` Convert Clones
+- `object.s4d_clone_pick_control(object_name: STRING, owner_name: STRING, kind: EFFECTOR|FIELD)` Select / Deselect
+- `object.s4d_clone_preset(action: SAVE|LOAD|DELETE)` Clone Preset
+- `object.s4d_clone_preset_export(filepath: STRING)` Export Cloner Preset JSON
+- `object.s4d_clone_preset_import(filepath: STRING)` Import Cloner Preset JSON
+- `object.s4d_clone_refresh()` Rebuild Cloner
+- `object.s4d_clone_release()` Release Cloner (Keep Sources)
+- `object.s4d_clone_rename(object_name: STRING, new_name: STRING)` Rename
+- `object.s4d_clone_reverse_select(owner_name: STRING, index: INT)` Reverse
+- `object.s4d_clone_select(object_name: STRING)` Select Cloner
+- `object.s4d_clone_sound_load(filepath: STRING, owner_name: STRING)` Load Audio
+- `object.s4d_clone_source_select(owner_name: STRING, index: INT)` Select Source
+- `object.s4d_clone_sources(action: ADD|REMOVE|UP|DOWN)` Edit Cloner Sources
+- `s4d.aec_add_selected()` Add External Layers
+- `s4d.aec_focus_object(object_name: STRING)` Select External Layer
+- `s4d.aec_match_plane_size()` Match AEC Plane Size
+- `s4d.aec_quick_export()` Quick AEC Export
+- `s4d.aec_remove_item(object_name: STRING)` Remove External Layer
+- `s4d.align_axis(center: BOOLEAN, action: AXIS|OBJECT|VIEW|PARENT_TO|TO_PARENT, reference: ALL|POINTS|EDGES|FACES, offset_x: FLOAT, offset_y: FLOAT, offset_z: FLOAT, points_center: BOOLEAN, align: BOOLEAN, axis: ALL|X|Y|Z, direction: NORMAL|EDGE|WORLD, position: BOOLEAN, rotation: BOOLEAN, scale: BOOLEAN, include_children: BOOLEAN, all_children: BOOLEAN, view_center: FLOAT[3])` Axis Align
+- `s4d.axis_toolbar(tool: center_origin|drop_to_ground|align_axis)` 
+- `s4d.bool_deselect()` Deselect All
+- `s4d.bool_manager(action: STRING, index: INT, operation: STRING)` Boolean
+- `s4d.bool_select(index: INT, extend: BOOLEAN)` Select Boolean Input
+- `s4d.boolean_apply_mesh()` Apply as Mesh
+- `s4d.boolean_delete_all()` Remove Boolean
+- `s4d.boolean_draw(shape: BOX|CYLINDER|SPHERE|TORUS|PEN, depth: FLOAT)` Boolean
+- `s4d.boolean_focus_issue()` Focus Problem Object
+- `s4d.boolean_inspect(action: STRING)` Inspect Boolean
+- `s4d.boolean_owner(owner: STRING)` Boolean
+- `s4d.boolean_restore_valid()` Restore Last Valid Result
+- `s4d.c4d_export(filepath: STRING, selected_only: BOOLEAN)` Cinema 4D (.c4d)
+- `s4d.c4d_import(filepath: STRING, pack_textures: BOOLEAN)` Cinema 4D (.c4d)
+- `s4d.c4d_import_report()` C4D Import Report
+- `s4d.c4d_locate_unconverted(object_name: STRING)` Locate Unconverted Object
+- `s4d.c4d_relink_textures(directory: STRING, pack_textures: BOOLEAN)` Relink Missing C4D Textures
+- `s4d.center_origin()` Center Origin
+- `s4d.drag_radius(key: STRING, target: STRING)` Drag Bevel Radius
+- `s4d.drop_to_ground()` Drop to Ground
+- `s4d.explode_manager(action: STRING, anim_mode: STRING)` Exploded View
+- `s4d.export_aec(filepath: STRING, interactive: BOOLEAN)` Export After Effects Composition
+- `s4d.module_pause(module: STRING)` Toggle Module
+- `s4d.pen_edit()` Edit Spline
+- `s4d.pen_handle_mode(mode: ALIGNED|VECTOR|FREE)` Set Pen Handle Type
+- `s4d.spline_bool_manager(action: STRING, index: INT, operation: STRING)` Spline Boolean
+- `s4d.spline_bool_select(index: INT)` Select Spline Input
+- `s4d.vol_add_selected()` Add Selected
+- `s4d.vol_bake()` Bake To Mesh
+- `s4d.vol_delete(index: INT)` Delete Volume
+- `s4d.vol_duplicate()` Duplicate Volume
+- `s4d.vol_extract(target: __NEW__)` Extract Object
+- `s4d.vol_move_input(direction: UP|DOWN)` Move Input
+- `s4d.vol_new()` New Volume
+- `s4d.vol_remove_active()` Remove Active Input
+- `s4d.vol_remove_object(obj_name: STRING)` Remove From Volume
+- `s4d.vol_select(index: INT)` Select Volume
+- `s4d.vol_select_object(obj_name: STRING)` Select Object
+- `s4d.vol_set_mode(obj_name: STRING, mode: ADD|SUBTRACT|INTERSECT)` Set Mode
+- `s4d.vol_toggle_input(obj_name: STRING)` Toggle Input
+- `s4d.vol_update()` Update Volume
+- `s4d.workbench(action: STRING, target: STRING, key: STRING, hint: STRING)` Swift 4D
+- `s4d_suite.cleanup_orphan_caches()` Clean Unused Swift 4D Caches
+- `s4d_suite.refresh_result()` Retry Update
+- `s4d_suite.reset_params()` Reset All Parameters
+- `s4d_suite.switch_tab(tab: EXTRUDE|MOTION_EXTRUDE|BEVEL|SWEEP|SPLINE_WRAP|DEFORMER|VOLUME|CLONE|BOOLEAN|LOOP_PREVIEW|SPLINE_BOOLEAN|EXPLODED_VIEW|AEC_EXPORT)` Switch
