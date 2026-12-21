@@ -18,7 +18,7 @@ New-Item -ItemType Directory -Force -Path $base | Out-Null
 if(!$Setup -and !$Menu -and !$Panel){$env:GIT_TERMINAL_PROMPT='0';$env:GCM_INTERACTIVE='never'}
 function Invoke-SkillGit {
  $ErrorActionPreference="Continue"
- $result=& git -c core.autocrlf=false -c core.quotepath=false @args 2>&1
+ $result=& git -c credential.https://github.com.username=mmheart21-del -c credential.helper= -c credential.helper=manager -c core.autocrlf=false -c core.quotepath=false @args 2>&1
  $ErrorActionPreference="Stop"
  if($LASTEXITCODE){throw "Git failed: $($args[0])"}
  $result | Where-Object {$_ -is [string]}

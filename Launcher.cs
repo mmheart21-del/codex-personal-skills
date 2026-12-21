@@ -1,10 +1,10 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Windows.Forms;
 [assembly: AssemblyTitle("Codex 技能同步")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 static class Launcher {
     [STAThread]
     static int Main(string[] args) {
@@ -41,3 +41,4 @@ static class Launcher {
         }
     }
 }
+
