@@ -18,13 +18,15 @@ New-Item -ItemType Directory -Force -Path $base | Out-Null
 if(!$Setup -and !$Menu -and !$Panel){$env:GIT_TERMINAL_PROMPT='0';$env:GCM_INTERACTIVE='never'}
 function Invoke-SkillGit {
  $ErrorActionPreference="Continue"
- $result=& git -c credential.https://github.com.username=mmheart21-del -c credential.helper= -c credential.helper=manager -c core.autocrlf=false -c core.quotepath=false @args 2>&1
+ $options=@("-c","credential.helper=","-c","core.autocrlf=false","-c","core.quotepath=false")
+ if($args[0] -eq "push"){$options+=@("-c","credential.https://github.com.username=mmheart21-del","-c","credential.helper=manager")}else{$options+=@("-c","credential.interactive=false")}
+ $result=& git @options @args 2>&1
  $ErrorActionPreference="Stop"
  if($LASTEXITCODE){throw "Git failed: $($args[0])"}
  $result | Where-Object {$_ -is [string]}
 }
 function Get-Digest($file){
- if(Test-Path -LiteralPath $file -PathType Leaf){(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash}
+ if(Test-Path -LiteralPath $file -PathType Leaf){$stream=[IO.File]::OpenRead($file);$hash=[Security.Cryptography.SHA256]::Create();try{[BitConverter]::ToString($hash.ComputeHash($stream))}finally{$hash.Dispose();$stream.Dispose()}}
 }
 function Get-SkillFiles($folder){
  foreach($child in Get-ChildItem -LiteralPath $folder -Force){

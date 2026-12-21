@@ -59,7 +59,7 @@ function Select-Direction($send){
  $down.Background='White';$up.Background='White';$down.BorderBrush=$up.BorderBrush='#D2DCE5'
  $active=if($send){$up}else{$down}
  $active.Background='#DEF5EE';$active.BorderBrush='#098579'
- $hint.Text=if($send){'保留云端独有文件。其他电脑下次同步时会收到改动。'}else{'恢复后启用每小时下载，保留本机独有文件。'}
+ $hint.Text=if($send){'上传内容将公开。首次写入可能需要 GitHub 授权。'}else{'恢复后启用每小时下载，保留本机独有文件。'}
  $heading.Text=if($send){'待上传到 GitHub'}else{'待写入本机'}
 }
 function Show-Info($icon,$title,$body){
@@ -90,42 +90,11 @@ $checkAccount={
   $p.Version=($version -replace 'git version ','Git ' -replace '\.windows\.\d+','')
   $p.GitPath=$git
   $env:Path=(Split-Path $git -Parent)+';'+$env:Path
-  $p.Stage='正在验证 GitHub 账号和仓库权限…'
   $ErrorActionPreference='Continue'
-  if($login){
-   $p.Stage='请在浏览器中登录 GitHub 并授权，完成后会自动返回检测。'
-   $null=& $git credential-manager github login --browser --username mmheart21-del --force 2>&1
-   if($LASTEXITCODE){$p.Login=$true;throw '登录未完成，请重试。'}
-  }
   $accounts=@(& $git credential-manager github list --no-ui 2>$null | Where-Object {$_ -match '^[a-zA-Z0-9-]+$'})
-  if($LASTEXITCODE){$p.Manual=$true;throw '无法使用 Git Credential Manager。请安装含凭据管理器的 Git for Windows。'}
-  $p.Login=$true
-  if(!$accounts.Count){throw '尚未登录。点击「登录 GitHub」，在浏览器中使用 mmheart21-del 完成授权。'}
-  $name=if($accounts -contains 'mmheart21-del'){'mmheart21-del'}else{$accounts[0]}
-  $prior=$env:GCM_INTERACTIVE
-  $prompt=$env:GIT_TERMINAL_PROMPT
-  try{
-   $env:GCM_INTERACTIVE='never';$env:GIT_TERMINAL_PROMPT='0'
-   $credential="protocol=https`nhost=github.com`nusername=$name`n`n" | & $git credential-manager get 2>$null
-   $token=($credential | Where-Object {$_ -like 'password=*'} | Select-Object -First 1) -replace '^password=',''
-  }finally{$env:GCM_INTERACTIVE=$prior;$env:GIT_TERMINAL_PROMPT=$prompt}
-  $ErrorActionPreference='Stop'
-  if(!$token){throw '未获取到有效登录，请重新登录 GitHub。'}
-  $headers=@{Authorization="Bearer $token";Accept='application/vnd.github+json'}
-  $p.Login=$false
-  $p.Account=(Invoke-RestMethod 'https://api.github.com/user' -Headers $headers -MaximumRedirection 0 -TimeoutSec 15).login
-  if($p.Account -ne 'mmheart21-del'){$p.Login=$true;throw '当前账号与仓库所有者不一致，请切换到 mmheart21-del。'}
-  $project=Invoke-RestMethod 'https://api.github.com/repos/mmheart21-del/codex-personal-skills' -Headers $headers -MaximumRedirection 0 -TimeoutSec 15
-  if(!$project.private -or !$project.permissions.pull){throw '未确认私有仓库读取权限，请检查仓库设置。'}
-  $p.Push=[bool]$project.permissions.push
+  if($accounts -contains 'mmheart21-del'){$p.Account='mmheart21-del'}elseif($accounts.Count){$p.Account=$accounts[0]}
   $p.OK=$true
- }catch{
-  $code=$_.Exception.Response.StatusCode
-  if($code -eq 401){$p.Login=$true;$p.Error='登录已失效，请重新登录。'}
-  elseif($code -eq 404 -or $code -eq 403){$p.Login=$true;$p.Error='GitHub 未允许访问仓库，请检查权限或重新登录。'}
-  elseif($_.Exception -is [Net.WebException]){$p.Error='连接 GitHub 失败，请检查网络后重试。'}
-  else{$p.Error=$_.Exception.Message}
- }
+ }catch{$p.Error=$_.Exception.Message}
 }
 $authTimer=[Windows.Threading.DispatcherTimer]::new()
 $authTimer.Interval=[TimeSpan]::FromMilliseconds(180)
@@ -149,13 +118,13 @@ $authTimer.Add_Tick({
  $progress.Visibility='Hidden'
  $connect.IsEnabled=$true
  $gitLabel.Text=if($auth.Version){$auth.Version}else{'Git 未就绪'}
- $identity.Text=if($auth.Account){"GitHub  @$($auth.Account)"}elseif($auth.Login){'GitHub 未登录'}else{'GitHub 未验证'}
+ $identity.Text=if($auth.Account){"本机 GitHub  @$($auth.Account)"}else{'免登录下载'}
  if($auth.OK){
-  $access.Text=if($auth.Push){'可读写'}else{'只读'}
+  $access.Text='公开仓库'
   $connect.Content='重新检测'
-  $go.IsEnabled=$down.IsEnabled=$true;$up.IsEnabled=$auth.Push
+  $go.IsEnabled=$down.IsEnabled=$up.IsEnabled=$true
   Select-Direction $false
-  Show-Info 0xe721 '先看看哪些文件会变化' '点击「检查差异」查看清单，确认后才会写入。'
+  $go.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
  }else{
   $access.Text=''
   $connect.Content=if($auth.Manual){'下载 Git'}elseif($auth.Login){'登录 GitHub'}else{'重新检测'}
@@ -168,8 +137,18 @@ $connect.Add_Click({
 })
 $win.Add_ContentRendered({if(!$script:checked){$script:checked=$true;Start-Check $false}})
 
-$down.Add_Click({Select-Direction $false})
-$up.Add_Click({Select-Direction $true})
+function Switch-SyncDirection($direction){
+ if($timer.IsEnabled){
+  $script:nextDirection=$direction
+  $down.IsEnabled=$up.IsEnabled=$go.IsEnabled=$false
+  $ctx.Cancel=$true;$ctx.Signal.Set() | Out-Null
+ }else{
+  Select-Direction $direction
+  $go.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+ }
+}
+$down.Add_Click({Switch-SyncDirection $false})
+$up.Add_Click({Switch-SyncDirection $true})
 $timer=[Windows.Threading.DispatcherTimer]::new()
 $timer.Interval=[TimeSpan]::FromMilliseconds(180)
 $back.Add_Click({if($timer.IsEnabled){$ctx.Cancel=$true;$ctx.Signal.Set() | Out-Null;$back.IsEnabled=$false}else{$win.Close()}})
@@ -178,9 +157,9 @@ $win.Add_Closing({param($sender,$e)
 })
 $go.Add_Click({
  if($timer.IsEnabled){
-  $target=if($send){'GitHub 主分支'}else{'本机技能目录'}
+  $target=if($send){'公开的 GitHub 主分支（所有人可见）'}else{'本机技能目录'}
   if($ctx.Rows.Count -and [Windows.MessageBox]::Show($win,"将向 $target 写入 $($ctx.Rows.Count) 个文件，同名文件会被覆盖。继续吗？",'确认同步','YesNo','Question','No') -ne 'Yes'){return}
-  $ctx.Apply=$true;$ctx.Phase='Writing';$back.IsEnabled=$false
+  $down.IsEnabled=$up.IsEnabled=$false;$ctx.Apply=$true;$ctx.Phase='Writing';$back.IsEnabled=$false
   $ctx.Signal.Set() | Out-Null
   Show-Info 0xe895 '正在同步' '正在写入并验证文件，请稍候。'
  }else{
@@ -206,8 +185,13 @@ $timer.Add_Tick({
   try{$null=$worker.EndInvoke($job)}catch{$ctx.Failure=$_.Exception.Message}
   $worker.Dispose();$ctx.Signal.Dispose()
   $progress.Visibility='Hidden'
-  $down.IsEnabled=$go.IsEnabled=$back.IsEnabled=$connect.IsEnabled=$true;$up.IsEnabled=$auth.Push
+  $down.IsEnabled=$go.IsEnabled=$back.IsEnabled=$connect.IsEnabled=$true;$up.IsEnabled=$true
   $back.Content='关闭';$go.Content='重新检查';$stats.Text=''
+  if($null -ne $script:nextDirection){
+   $next=$script:nextDirection;$script:nextDirection=$null
+   Switch-SyncDirection $next
+   return
+  }
   if($ctx.Failure){Show-Info 0xe783 '同步未完成' ($ctx.Failure+"  请检查网络、GitHub 登录状态或稍后重试。")}
   elseif($ctx.Cancel){Show-Info 0xe711 '已取消' '未写入技能文件。'}
   elseif($ctx.Apply){
@@ -217,6 +201,7 @@ $timer.Add_Tick({
   }else{Show-Info 0xe73e '没有待上传的文件' '本地新增和改动已全部同步。'}
  }elseif($ctx.Phase -eq 'Ready' -and !$ctx.Cancel){
   $ctx.Phase='Confirm'
+  $down.IsEnabled=$send;$up.IsEnabled=!$send
   $progress.Visibility='Hidden'
   $rows=@($ctx.Rows)
   $newCount=@($rows | Where-Object Kind -eq '新增').Count
@@ -231,12 +216,13 @@ $timer.Add_Tick({
 })
 if($Preview){
  Start-Check $false
- while($authTimer.IsEnabled){
+ while($authTimer.IsEnabled -or ($timer.IsEnabled -and !$go.IsEnabled)){
   $frame=[Windows.Threading.DispatcherFrame]::new()
   $null=$win.Dispatcher.BeginInvoke([Windows.Threading.DispatcherPriority]::Background,[action]{$frame.Continue=$false})
   [Windows.Threading.Dispatcher]::PushFrame($frame)
   Start-Sleep -Milliseconds 80
  }
+ if($timer.IsEnabled){$ctx.Cancel=$true;$ctx.Signal.Set() | Out-Null;$null=$worker.EndInvoke($job);$timer.Stop()}
  $view=$win.Content;$win.Content=$null;$view.Resources=$win.Resources;$view.SetValue([Windows.Documents.TextElement]::ForegroundProperty,$win.Foreground);$view.Background=$win.Background;$view.SetValue([Windows.Documents.TextElement]::FontFamilyProperty,$win.FontFamily);$view.SetValue([Windows.Documents.TextElement]::FontSizeProperty,14.0);$view.Measure([Windows.Size]::new(820,640));$view.Arrange([Windows.Rect]::new(0,0,820,640));$view.UpdateLayout()
  $bmp=[Windows.Media.Imaging.RenderTargetBitmap]::new(820,640,96,96,[Windows.Media.PixelFormats]::Pbgra32)
  $bmp.Render($view)
@@ -247,5 +233,7 @@ if($Preview){
  if($Preview){throw}
  [Windows.MessageBox]::Show($_.Exception.Message,'技能同步') | Out-Null
 }
+
+
 
 
