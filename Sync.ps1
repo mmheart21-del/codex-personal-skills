@@ -31,7 +31,7 @@ function Get-Digest($file){
 function Get-SkillFiles($folder){
  foreach($child in Get-ChildItem -LiteralPath $folder -Force){
   if($child.Name -match '^\.|^(node_modules|__pycache__|venv|dist-cache|Thumbs\.db|desktop\.ini)$|\.(pyc|pyo|log|tmp|bak|pem|pfx|key|p12|kdbx)$|^(credentials?|secrets?|tokens?|id_rsa|id_ed25519)(\.|$)'){continue}
-  if($child.Attributes -band [IO.FileAttributes]::ReparsePoint){Write-Warning "跳过链接 $($child.FullName)";continue}
+  if($child.Attributes -band [IO.FileAttributes]::ReparsePoint){if($mirror){throw "请先检查链接 $($child.FullName)"};Write-Warning "跳过链接 $($child.FullName)";continue}
   if($child.PSIsContainer){Get-SkillFiles $child.FullName}else{$child}
  }
 }
@@ -42,7 +42,8 @@ function Copy-SkillFile($from,$to){
 try {
  $handle=[IO.File]::Open("$base\sync.lock",'OpenOrCreate','ReadWrite','None')
  $upload=$false
- if($Panel){$upload=$Panel.Upload;$Setup=!$upload}
+ $mirror=$false
+ if($Panel){$upload=$Panel.Upload;$mirror=[bool]$Panel.Mirror;$Setup=!$upload}
  if($Menu){
   Write-Host "技能同步  mmheart21-del/codex-personal-skills  main"
   Write-Host "1  用 GitHub 覆盖本地，补齐缺失文件并启用每小时下载"
@@ -85,12 +86,17 @@ try {
    $before=Get-Digest $local
    $count++
    if($before -ne $digest){
-    if($upload -and !$before){$missing++;continue}
+    if($upload -and !$before){
+     $missing++
+     if(!$mirror){continue}
+     if(Test-Path -LiteralPath $local){throw "路径冲突 $local"}
+    }
     $changes+=[pscustomobject]@{local=$local;remote=$entry.FullName;path=('payload/'+$relative.Replace('\','/'));before=$before;digest=$digest}
    }
   }
   if(!$count){throw 'Empty payload'}
-  if($upload){
+  if($upload -or $mirror){
+   $sourceSkills=0
    $added=0
    $newSkills=0
    foreach($scope in '.codex','.agents'){
@@ -101,31 +107,44 @@ try {
     }
     foreach($folder in Get-ChildItem -LiteralPath $root -Directory -Force){
      if($folder.Name.StartsWith('.')){continue}
-     if($folder.Attributes -band [IO.FileAttributes]::ReparsePoint){Write-Warning "跳过链接 $($folder.FullName)";continue}
+     if($folder.Attributes -band [IO.FileAttributes]::ReparsePoint){if($mirror){throw "请先检查链接目录 $folder"};continue}
      $files=@(Get-SkillFiles $folder.FullName)
-     if($files.Name -notcontains 'SKILL.md'){continue}
+     if($files.Name -notcontains 'SKILL.md' -and !(Test-Path -LiteralPath "$stage\payload\$scope\skills\$($folder.Name)")){continue}
+     if($files.Name -contains 'SKILL.md'){$sourceSkills++}
      foreach($file in $files){
       $path='payload/'+$file.FullName.Substring($env:USERPROFILE.Length+1).Replace('\','/')
       $dest=Join-Path $stage $path
       if(Test-Path -LiteralPath $dest){continue}
-      if($file.Length -ge 100MB){throw "文件过大，请排除后重试 $path"}
+      if($upload -and $file.Length -ge 100MB){throw "文件过大，请排除后重试 $path"}
       if($file.Name -eq 'SKILL.md'){$newSkills++}
       $added++
       $changes+=[pscustomobject]@{local=$file.FullName;remote=$dest;path=$path;before=(Get-Digest $file.FullName);digest=$null}
      }
     }
    }
-   Write-Host "新增技能 $newSkills 个，新增文件 $added 个，修改文件 $($changes.Count-$added) 个。"
+   if($mirror -and $upload -and !$sourceSkills){throw '未找到本机技能，已停止覆盖仓库。'}
+   if($mirror -and !$upload -and !(Get-ChildItem "$stage\payload" -Force -Recurse -File -Filter SKILL.md)){throw '仓库没有技能，已停止覆盖本机。'}
   }
   if($Panel){
    $Panel.Rows=@(foreach($item in $changes){
-    [pscustomobject]@{Kind=if(!$item.digest -or !$item.before){"新增"}else{"修改"};File=$item.path.Substring(8)}
+    [pscustomobject]@{Kind=if(($upload -and !$item.before) -or (!$upload -and !$item.digest)){"删除"}elseif(!$item.digest -or !$item.before){"新增"}else{"修改"};File=$item.path.Substring(8)}
    })
    $Panel.Missing=$missing
    $Panel.Total=$count
    $Panel.Phase="Ready"
    while(!$Panel.Signal.WaitOne(500)){if($Panel.Cancel){return}}
    if(!$Panel.Apply){return}
+   if($mirror){
+    if(((Invoke-SkillGit ls-remote origin refs/heads/main) -split '\s+')[0] -ne $revision){throw '仓库已更新，请重新检查差异。'}
+    foreach($item in $changes){
+     $parent=$item.local
+     while($parent -ne $env:USERPROFILE){
+      if((Test-Path -LiteralPath $parent) -and ((Get-Item -LiteralPath $parent -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw "链接路径 $parent"}
+      $parent=Split-Path -Parent $parent
+     }
+     if((Get-Digest $item.local) -ne $item.before){throw '本机文件已变化，请重新检查。'}
+    }
+   }
   }
   if($Menu){
    if($upload){Write-Host "本地缺失 $missing 个文件，保留 GitHub 上的版本。"}
@@ -142,6 +161,10 @@ try {
     $env:GIT_INDEX_FILE="$stage\upload.index"
     Invoke-SkillGit read-tree $revision
     foreach($item in $changes){
+     if($mirror -and !$item.before){
+      Invoke-SkillGit update-index --force-remove -- $item.path
+      continue
+     }
      Copy-SkillFile $item.local $item.remote
      if((Get-Digest $item.remote) -ne $item.before){throw '文件已变化，请重新预览'}
      if([IO.File]::ReadAllText($item.remote) -match 'github_pat_|gh[pousr]_[A-Za-z0-9]{30}|sk-[a-zA-Z0-9_-]{25}|BEGIN [A-Z ]*PRIVATE KEY'){throw "疑似密钥，停止上传 $($item.path)"}
@@ -158,10 +181,24 @@ try {
    }finally{$env:GIT_INDEX_FILE=$previousIndex}
   }elseif(!$upload){
    foreach($item in $changes){
+    if(!$item.digest){continue}
     if((Get-Digest $item.local) -ne $item.before){throw '文件已变化，请重新预览'}
     Copy-SkillFile $item.remote $item.local
     if((Get-Digest $item.local) -ne $item.digest){throw "Verification failed: $($item.path)"}
     $restored++
+   }
+   if($mirror){
+    foreach($item in $changes){
+     if($item.digest){continue}
+     if((Get-Digest $item.local) -ne $item.before){throw '待删除文件已变化，请重新检查。'}
+     Remove-Item -LiteralPath $item.local -Force
+     $parent=Split-Path -Parent $item.local
+     while($parent -notin @("$env:USERPROFILE\.codex\skills","$env:USERPROFILE\.agents\skills")){
+      if(Get-ChildItem -LiteralPath $parent -Force){break}
+      [IO.Directory]::Delete($parent,$false)
+      $parent=Split-Path -Parent $parent
+     }
+    }
    }
   }
   $report="$(Get-Date -Format s) revision=$revision files=$count restored=$restored uploaded=$uploaded"

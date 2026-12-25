@@ -26,7 +26,7 @@ try{
 </DockPanel><UniformGrid Columns="2" Margin="24,12,24,16">
 <Button Name="down" Margin="0,0,7,0" Padding="12,14"><StackPanel><TextBlock Text="GitHub   →   本机" FontSize="19" FontWeight="SemiBold"/><TextBlock Margin="0,5,0,0" Text="恢复缺失文件，覆盖本地改动" FontSize="13"/></StackPanel></Button>
 <Button Name="up" Margin="7,0,0,0" Padding="12,14"><StackPanel><TextBlock Text="本机   →   GitHub" FontSize="19" FontWeight="SemiBold"/><TextBlock Margin="0,5,0,0" Text="上传新技能和已修改的文件" FontSize="13"/></StackPanel></Button>
-</UniformGrid></StackPanel>
+</UniformGrid><CheckBox Name="mirror" Margin="26,0,24,14" IsEnabled="False" VerticalContentAlignment="Center" Foreground="#A33620" Content="完全覆盖  ·  删除目标端独有的技能和配套文件（仅本次）"/></StackPanel>
 <Border Grid.Row="2" Background="White" BorderBrush="#DBE3E9" BorderThickness="1" CornerRadius="10" Margin="24,0,24,0">
 <Grid><Grid.RowDefinitions><RowDefinition Height="54"/><RowDefinition Height="3"/><RowDefinition/></Grid.RowDefinitions>
 <DockPanel Margin="20,0" VerticalAlignment="Center"><TextBlock Name="stats" DockPanel.Dock="Right" Foreground="#06746F" VerticalAlignment="Center"/><TextBlock Name="heading" FontSize="16" FontWeight="SemiBold" Text="文件预览"/></DockPanel>
@@ -39,7 +39,7 @@ try{
 </StackPanel>
 <ListView Name="files" Visibility="Collapsed" BorderThickness="0" Margin="10,0,10,12" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
 <ListView.ItemTemplate><DataTemplate><Border BorderBrush="#ECF0F3" BorderThickness="0,0,0,1" Padding="6,9"><DockPanel>
-<TextBlock Text="{Binding Kind}" Width="60" FontWeight="SemiBold"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="#087868"/><Style.Triggers><DataTrigger Binding="{Binding Kind}" Value="修改"><Setter Property="Foreground" Value="#A55310"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+<TextBlock Text="{Binding Kind}" Width="60" FontWeight="SemiBold"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="#087868"/><Style.Triggers><DataTrigger Binding="{Binding Kind}" Value="修改"><Setter Property="Foreground" Value="#A55310"/></DataTrigger><DataTrigger Binding="{Binding Kind}" Value="删除"><Setter Property="Foreground" Value="#B42924"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
 <TextBlock Text="{Binding File}" ToolTip="{Binding File}" TextTrimming="CharacterEllipsis" FontFamily="Consolas, Microsoft YaHei UI" Foreground="#263F55"/>
 </DockPanel></Border></DataTemplate></ListView.ItemTemplate></ListView>
 </Grid></Grid></Border>
@@ -50,7 +50,7 @@ try{
 </DockPanel></Grid></Window>
 '@
 $win=[Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($markup))
-foreach($n in 'gitLabel','identity','access','connect','last','down','up','heading','stats','progress','empty','symbol','message','detail','files','go','back','hint'){Set-Variable $n $win.FindName($n)}
+foreach($n in 'mirror','gitLabel','identity','access','connect','last','down','up','heading','stats','progress','empty','symbol','message','detail','files','go','back','hint'){Set-Variable $n $win.FindName($n)}
 $sync=Join-Path $PSScriptRoot 'Sync.ps1'
 $status=Join-Path $env:LOCALAPPDATA 'CodexPersonalSkills\status.txt'
 if(Test-Path $status){$line=Get-Content $status -Tail 1 -Encoding UTF8;if($line -match '^(.{16}).*uploaded='){$last.Text='上次同步   '+$matches[1].Replace('T',' ')}}
@@ -147,6 +147,7 @@ function Switch-SyncDirection($direction){
   $go.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
  }
 }
+$mirror.Add_Click({Switch-SyncDirection $send})
 $down.Add_Click({Switch-SyncDirection $false})
 $up.Add_Click({Switch-SyncDirection $true})
 $timer=[Windows.Threading.DispatcherTimer]::new()
@@ -158,12 +159,13 @@ $win.Add_Closing({param($sender,$e)
 $go.Add_Click({
  if($timer.IsEnabled){
   $target=if($send){'公开的 GitHub 主分支（所有人可见）'}else{'本机技能目录'}
-  if($ctx.Rows.Count -and [Windows.MessageBox]::Show($win,"将向 $target 写入 $($ctx.Rows.Count) 个文件，同名文件会被覆盖。继续吗？",'确认同步','YesNo','Question','No') -ne 'Yes'){return}
-  $down.IsEnabled=$up.IsEnabled=$false;$ctx.Apply=$true;$ctx.Phase='Writing';$back.IsEnabled=$false
+  $warning=if($ctx.Mirror){"完全覆盖 $target。将删除 $($ctx.Deleted) 个目标端独有文件，新增或覆盖 $($ctx.Rows.Count-$ctx.Deleted) 个文件。确认继续吗？"}else{"将向 $target 写入 $($ctx.Rows.Count) 个文件，同名文件会被覆盖。继续吗？"}
+  if($ctx.Rows.Count -and [Windows.MessageBox]::Show($win,$warning,'确认同步','YesNo','Question','No') -ne 'Yes'){return}
+  $mirror.IsEnabled=$false;$down.IsEnabled=$up.IsEnabled=$false;$ctx.Apply=$true;$ctx.Phase='Writing';$back.IsEnabled=$false
   $ctx.Signal.Set() | Out-Null
   Show-Info 0xe895 '正在同步' '正在写入并验证文件，请稍候。'
  }else{
-  $script:ctx=[hashtable]::Synchronized(@{Upload=$send;Signal=[Threading.ManualResetEvent]::new($false);Phase='Scan';Apply=$false;Cancel=$false})
+  $script:ctx=[hashtable]::Synchronized(@{Mirror=[bool]$mirror.IsChecked;Upload=$send;Signal=[Threading.ManualResetEvent]::new($false);Phase='Scan';Apply=$false;Cancel=$false})
   $script:worker=[PowerShell]::Create()
   $null=$worker.AddScript({param($path,$p)
    try{
@@ -172,7 +174,7 @@ $go.Add_Click({
    }catch{$p.Failure=$_.Exception.Message}
   }).AddArgument($sync).AddArgument($ctx)
   $script:job=$worker.BeginInvoke()
-  $connect.IsEnabled=$false;$timer.Start()
+  $mirror.IsEnabled=$false;$connect.IsEnabled=$false;$timer.Start()
   $stats.Text='';$back.Content='取消'
   Show-Info 0xe895 '正在检查差异' '正在连接 GitHub 并比对文件，暂未写入。'
  }
@@ -192,23 +194,27 @@ $timer.Add_Tick({
    Switch-SyncDirection $next
    return
   }
+  $mirror.IsChecked=$false;$mirror.IsEnabled=$true
   if($ctx.Failure){Show-Info 0xe783 '同步未完成' ($ctx.Failure+"  请检查网络、GitHub 登录状态或稍后重试。")}
   elseif($ctx.Cancel){Show-Info 0xe711 '已取消' '未写入技能文件。'}
   elseif($ctx.Apply){
    $last.Text='上次同步   '+(Get-Date -Format 'yyyy-MM-dd HH:mm')
    $done=if($send){'已上传到 GitHub'}else{'已恢复到本机，并启用每小时下载'}
-   Show-Info 0xe73e '同步完成' "$($ctx.Rows.Count) 个文件$done。"
+   Show-Info 0xe73e '同步完成' "$done。共处理 $($ctx.Rows.Count) 个文件，删除 $($ctx.Deleted) 个。"
   }else{Show-Info 0xe73e '没有待上传的文件' '本地新增和改动已全部同步。'}
  }elseif($ctx.Phase -eq 'Ready' -and !$ctx.Cancel){
+  $mirror.IsEnabled=$true
   $ctx.Phase='Confirm'
   $down.IsEnabled=$send;$up.IsEnabled=!$send
   $progress.Visibility='Hidden'
   $rows=@($ctx.Rows)
   $newCount=@($rows | Where-Object Kind -eq '新增').Count
-  $stats.Text="新增  $newCount      修改  $($rows.Count-$newCount)"
+  $ctx.Deleted=@($rows | Where-Object Kind -eq 删除).Count
+  $stats.Text="新增  $newCount     修改  $($rows.Count-$newCount-$ctx.Deleted)     删除  $($ctx.Deleted)"
+  if($ctx.Mirror){$hint.Text=if($send){"将公开本机技能并移除仓库独有文件。"}else{"将删除本机独有技能。系统内置技能不受影响。"}}
   if($rows.Count){
    $empty.Visibility='Collapsed';$files.ItemsSource=$rows;$files.Visibility='Visible'
-   $go.Content=if($send){'上传到 GitHub'}else{'恢复到本机'}
+   $go.Content=if($ctx.Mirror){if($send){"完全覆盖 GitHub"}else{"完全覆盖本机"}}elseif($send){'上传到 GitHub'}else{'恢复到本机'}
   }elseif($send){$ctx.Signal.Set() | Out-Null;return}
   else{Show-Info 0xe73e '本机文件已是最新' '无需下载。可启用或重新配置每小时自动下载。';$go.Content='启用自动下载'}
   $go.IsEnabled=$true
