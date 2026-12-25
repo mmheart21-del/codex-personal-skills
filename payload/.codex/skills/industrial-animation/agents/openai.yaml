@@ -1,4 +1,4 @@
 interface:
-  display_name: "工业产品动画制作"
-  short_description: "按机械工作原理制作产品动画，统一运镜、光影、物料、审片与交付"
-  default_prompt: "使用 $industrial-animation，根据当前产品工程和参考资料，沿用我的画面偏好，制作一版能看清工作过程的连续小样。"
+  display_name: "工业产品动画与效果图"
+  short_description: "按工业产品结构和工作原理制作动画、整线布局及多视角效果图，核对画面与交付"
+  default_prompt: "使用 $industrial-animation，根据现有资料和工程，按本次指定的范围制作并核对工业产品画面。"
